@@ -27,83 +27,11 @@ Case study: [BlastGuard](https://justrunme.com/cases/blastguard/) · [Andrey Les
 - CVE dashboards count findings; operators need reachability and exposure to prioritize
 - Remediation should prove the critical path is closed, not only that a ticket was filed
 
-## Quickstart
+## Install
 
 ```bash
-make demo
-make rehearse
-make prove
+brew install justrunme/tools/blastguard
 ```
-
-## Architecture
-
-```mermaid
-flowchart LR
-  Ingest[internal/ingest SBOM/vuln] --> Graph[internal/graph]
-  Cluster[internal/cluster runtime] --> Graph
-  Graph --> Decide[internal/decide]
-  Decide --> CLI[cmd/blastguard]
-  CLI --> Out[ALLOW / WARN / QUARANTINE / BLOCK]
-  CI[.github/workflows/ci.yml] --> Rel[release.yml]
-```
-
-## Why this exists
-
-Ordinary pipeline:
-
-```text
-CVE → scan → 147 findings → dashboard → ticket
-```
-
-BlastGuard:
-
-```text
-CVE → Dependency Graph → Runtime Reachability → Exposure → Criticality → Decision → GitOps
-```
-
-Example:
-
-```text
-CVE-2026-1234
-     │
-     ▼
-openssl
-     │
-     ├── payment-api:v41 → prod/payment-api → internet exposed
-     ├── report-worker:v4.2 → staging only
-     └── ml-builder:v2.1 → not running
-```
-
-```text
-┌──────────────────────────────────────────────┐
-│  BLASTGUARD                                  │
-│  CVE-2026-1234                               │
-├──────────────────────────────────────────────┤
-│  Affected artifacts       3                  │
-│  Running workloads        2                  │
-│  Internet exposed         1                  │
-│  Reachable                1                  │
-│  POLICY                   BLOCK              │
-│  Reason                   exploitable CVE +… │
-│  FIX                      payment-api:v42    │
-└──────────────────────────────────────────────┘
-```
-
-No fake `Risk 83/100`. Decisions are **ALLOW / WARN / QUARANTINE / BLOCK** with an explicit reason.
-
----
-
-## Control loop
-
-| Stage | What happens |
-|---|---|
-| **Discover** | SBOM (Syft/CycloneDX/SPDX), vulns (Grype/Trivy/OSV), optional `cosign verify-attestation` |
-| **Trace** | CVE → package → image → workload → Service selector → Ingress; reachability ≠ exposure ([docs](docs/exposure-reachability.md)) |
-| **Decide** | Policy over CVSS/EPSS/VEX/runtime/exposure/criticality/fix availability |
-| **Enforce** | CI gate via CLI exit codes (`0` ALLOW, `1` WARN with `--fail-on warn`, `2` BLOCK/QUARANTINE). In-cluster admission (Kyverno / policy-controller) is out of tree — emit decisions into your policy engine |
-| **Verify** | After patch: blast radius → 0 · **REMEDIATION PROVED** |
-
----
 
 ## Quickstart
 
@@ -172,6 +100,76 @@ make prove     # before/after remediation evidence
 Ask before production changes: *if this becomes exploitable, what is our blast radius?*
 
 Demo workload / fix-image defaults live in `config/demo.json` and `fixtures/` — not in core matching logic.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Ingest[internal/ingest SBOM/vuln] --> Graph[internal/graph]
+  Cluster[internal/cluster runtime] --> Graph
+  Graph --> Decide[internal/decide]
+  Decide --> CLI[cmd/blastguard]
+  CLI --> Out[ALLOW / WARN / QUARANTINE / BLOCK]
+  CI[.github/workflows/ci.yml] --> Rel[release.yml]
+```
+
+## Why this exists
+
+Ordinary pipeline:
+
+```text
+CVE → scan → 147 findings → dashboard → ticket
+```
+
+BlastGuard:
+
+```text
+CVE → Dependency Graph → Runtime Reachability → Exposure → Criticality → Decision → GitOps
+```
+
+Example:
+
+```text
+CVE-2026-1234
+     │
+     ▼
+openssl
+     │
+     ├── payment-api:v41 → prod/payment-api → internet exposed
+     ├── report-worker:v4.2 → staging only
+     └── ml-builder:v2.1 → not running
+```
+
+```text
+┌──────────────────────────────────────────────┐
+│  BLASTGUARD                                  │
+│  CVE-2026-1234                               │
+├──────────────────────────────────────────────┤
+│  Affected artifacts       3                  │
+│  Running workloads        2                  │
+│  Internet exposed         1                  │
+│  Reachable                1                  │
+│  POLICY                   BLOCK              │
+│  Reason                   exploitable CVE +… │
+│  FIX                      payment-api:v42    │
+└──────────────────────────────────────────────┘
+```
+
+No fake `Risk 83/100`. Decisions are **ALLOW / WARN / QUARANTINE / BLOCK** with an explicit reason.
+
+---
+
+## Control loop
+
+| Stage | What happens |
+|---|---|
+| **Discover** | SBOM (Syft/CycloneDX/SPDX), vulns (Grype/Trivy/OSV), optional `cosign verify-attestation` |
+| **Trace** | CVE → package → image → workload → Service selector → Ingress; reachability ≠ exposure ([docs](docs/exposure-reachability.md)) |
+| **Decide** | Policy over CVSS/EPSS/VEX/runtime/exposure/criticality/fix availability |
+| **Enforce** | CI gate via CLI exit codes (`0` ALLOW, `1` WARN with `--fail-on warn`, `2` BLOCK/QUARANTINE). In-cluster admission (Kyverno / policy-controller) is out of tree — emit decisions into your policy engine |
+| **Verify** | After patch: blast radius → 0 · **REMEDIATION PROVED** |
 
 ---
 
